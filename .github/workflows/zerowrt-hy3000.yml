@@ -154,6 +154,7 @@ jobs:
           [ "$missing" = "0" ] || { grep -E "CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt7981-firmware|mt7981-wo|wpad|wireless)" .config; exit 1; }
 
       - name: 启用 ccache
+        working-directory: zerowrt
         run: |
           grep -qxF "CONFIG_CCACHE=y" .config || echo "CONFIG_CCACHE=y" >> .config
           make defconfig >/dev/null
