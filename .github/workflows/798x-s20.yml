@@ -132,6 +132,8 @@ jobs:
         run: |
           cd openwrt
           rm -f tmp/.packageinfo tmp/.config-package.in
+          # 启用 ccache：OpenWrt 依赖 .config 里的 CONFIG_CCACHE=y 才会真正走缓存
+          grep -qxF "CONFIG_CCACHE=y" .config || echo "CONFIG_CCACHE=y" >> .config
           make defconfig
           # customize.sh 已写 vantage/store/zh-cn 配置；全量简体中文语言包
           awk '/^[[:space:]]*config PACKAGE_luci-i18n-.+-zh-cn$/{print "CONFIG_"$2"=y"}' tmp/.config-package.in >> .config
