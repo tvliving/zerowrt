@@ -81,7 +81,7 @@ jobs:
       - name: 恢复 ccache
         uses: actions/cache@v4
         with:
-          path: ~/.ccache
+          path: ${{ github.workspace }}/.ccache
           key: ccache-zerowrt-hy3000-${{ github.sha }}
           restore-keys: |
             ccache-zerowrt-hy3000-
@@ -152,6 +152,11 @@ jobs:
             fi
           done
           [ "$missing" = "0" ] || { grep -E "CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt7981-firmware|mt7981-wo|wpad|wireless)" .config; exit 1; }
+
+      - name: 启用 ccache
+        run: |
+          grep -qxF "CONFIG_CCACHE=y" .config || echo "CONFIG_CCACHE=y" >> .config
+          make defconfig >/dev/null
 
       - name: 预下载软件包
         working-directory: zerowrt
