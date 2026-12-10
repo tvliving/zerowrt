@@ -30,6 +30,10 @@ env:
   REPO_URL: https://github.com/tvliving/zerowrt
   REPO_BRANCH: openwrt-25.12
   TZ: Asia/Shanghai
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 6G
+  CCACHE_COMPRESS: "true"
+  CCACHE_NOHASHDIR: "true"
 
 permissions:
   contents: write
@@ -61,8 +65,18 @@ jobs:
             libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm \
             lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip \
             python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools \
-            subversion swig texinfo unzip vim wget xmlto xxd zlib1g-dev
+            subversion swig texinfo unzip vim wget xmlto xxd zlib1g-dev ccache
           git config --global user.name "GitHub Actions" && git config --global user.email "actions@github.com"
+
+      - name: 恢复 ccache 缓存
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-zerowrt-mt798x-${{ github.run_id }}
+          restore-keys: |
+            ccache-zerowrt-mt798x-
+            ccache-mt798x-
+          save-always: true
 
       - name: 克隆 ZeroWrt 源码并更新 feeds
         working-directory: ${{ github.workspace }}
@@ -322,6 +336,9 @@ jobs:
               echo "CONFIG_PACKAGE_luci=y"
               echo "CONFIG_PACKAGE_luci-compat=y"
             } > .config
+            # 启用 ccache 编译缓存（所有芯片共用一份缓存）
+            echo "CONFIG_CCACHE=y" >> .config
+            mkdir -p "$CCACHE_DIR"
             make defconfig
 
             # 校验：kconfig 是否接受了全部 boot 依赖包（不接受说明源码里没有该包名）
@@ -353,6 +370,7 @@ jobs:
             find dl -size -1024c -exec rm -f {} \; 2>/dev/null || true
 
             echo ">>> [$chip] 开始编译"
+            ccache -z 2>/dev/null || true
             if ! make -j$(nproc); then
               echo ">>> [$chip] 并行编译失败，改用单线程重试以定位错误"
               make -j1 V=s || { echo ">>> [$chip] ❌ 编译失败"; return 1; }
