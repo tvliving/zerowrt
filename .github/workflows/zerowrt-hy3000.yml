@@ -191,6 +191,15 @@ jobs:
           done
           [ "$missing" = "0" ] || { grep -E "CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt7981-firmware|mt7981-wo|wpad|wireless)" .config; exit 1; }
 
+          # defconfig 递归环可能把 iStore/中文叶子符号压成 n，强制写回
+          for s in luci-app-store luci-theme-argon; do
+            k="CONFIG_PACKAGE_${s}"
+            grep -qE "^${k}=y$" .config && continue
+            sed -i "s|^# ${k} is not set$|${k}=y|" .config
+            grep -qE "^${k}=y$" .config || echo "${k}=y" >> .config
+          done
+          grep -qE '^CONFIG_LUCI_LANG_zh_Hans=y$' .config || echo 'CONFIG_LUCI_LANG_zh_Hans=y' >> .config
+
           # LuCI + iStore + argon + 中文 硬断言
           for p in luci uhttpd luci-base luci-app-store; do
             grep -q "^CONFIG_PACKAGE_${p}=y$" .config \
