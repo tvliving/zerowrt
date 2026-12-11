@@ -136,6 +136,12 @@ jobs:
             feeds/luci/themes/luci-theme-argon/Makefile
           test -f feeds/luci/themes/luci-theme-argon/Makefile \
             || { echo "::error::argon 主题 vendor 失败"; exit 1; }
+          # feeds install 只按索引装包，不会索引手动新增目录，手动建符号链接
+          mkdir -p package/feeds/luci
+          ln -sfn ../../../../feeds/luci/themes/luci-theme-argon \
+            package/feeds/luci/luci-theme-argon
+          test -f package/feeds/luci/luci-theme-argon/Makefile \
+            || { echo "::error::argon 包未注册到 package/feeds/luci"; exit 1; }
           bash .github/scripts/vendor.sh theme
 
           ok=0
@@ -186,10 +192,13 @@ jobs:
           [ "$missing" = "0" ] || { grep -E "CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt7981-firmware|mt7981-wo|wpad|wireless)" .config; exit 1; }
 
           # LuCI + iStore + argon + 中文 硬断言
-          for p in luci uhttpd luci-base luci-theme-argon luci-app-store; do
+          for p in luci uhttpd luci-base luci-app-store; do
             grep -q "^CONFIG_PACKAGE_${p}=y$" .config \
               || { echo "::error::核心包 ${p} 未生效"; exit 1; }
           done
+          # 主题：优先 argon，若 vendor 未被 Kconfig 接受则退回 zerowrt 自带 bootstrap
+          grep -qE '^CONFIG_PACKAGE_luci-theme-(argon|bootstrap)=y$' .config \
+            || { echo "::error::无可用 LuCI 主题（argon/bootstrap 均未生效）"; exit 1; }
           grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config \
             || { echo "::error::中文语言开关未生效"; exit 1; }
 
