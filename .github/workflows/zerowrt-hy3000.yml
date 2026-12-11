@@ -103,20 +103,11 @@ jobs:
             || { echo "::error::HY3000 dts 未启用 &wifi（会导致没有无线）"; exit 1; }
           echo "✔ 设备定义 / dts / wifi 启用 全部就绪"
 
-      - name: 注入 iStore 源 / argon 主题
+      - name: 注入 iStore 源
         working-directory: zerowrt
         run: |
           set -e
           bash .github/scripts/vendor.sh feed
-          mkdir -p package
-          rm -rf /tmp/argon-luci package/luci-theme-argon
-          git clone --depth 1 --filter=blob:none --sparse -b openwrt-25.12 \
-            https://github.com/immortalwrt/luci.git /tmp/argon-luci
-          (cd /tmp/argon-luci && git sparse-checkout set themes/luci-theme-argon)
-          cp -a /tmp/argon-luci/themes/luci-theme-argon package/
-          test -f package/luci-theme-argon/Makefile \
-            || { echo "::error::argon 主题 vendor 失败"; exit 1; }
-          bash .github/scripts/vendor.sh theme
 
       - name: 更新 feeds（带重试）
         working-directory: zerowrt
@@ -130,6 +121,22 @@ jobs:
             sleep 10
           done
           [ "$ok" = "1" ] || { echo "::error::feeds update 连续 3 次失败"; exit 1; }
+
+          # argon vendor：zerowrt/luci fork 无 argon，从 immortalwrt/luci 稀疏克隆。
+          # 关键：必须放到 feeds/luci/themes/（Makefile 里 include ../../luci.mk 依赖该层级），
+          # 放 package/ 根目录 feeds 不会注册，defconfig 会压成 n。
+          # 另：argon 原依赖 wget-any/jsonfilter/ucode-mod-math 在 zerowrt 源里都不存在，
+          # 不去掉会让 defconfig 把包压成 n（编译全绿但没主题），故清空依赖。
+          rm -rf /tmp/argon-luci feeds/luci/themes/luci-theme-argon
+          git clone -q --depth 1 --filter=blob:none --sparse -b openwrt-25.12 \
+            https://github.com/immortalwrt/luci.git /tmp/argon-luci
+          (cd /tmp/argon-luci && git sparse-checkout set themes/luci-theme-argon)
+          cp -a /tmp/argon-luci/themes/luci-theme-argon feeds/luci/themes/
+          sed -i 's/^LUCI_DEPENDS:=.*/LUCI_DEPENDS:=/' \
+            feeds/luci/themes/luci-theme-argon/Makefile
+          test -f feeds/luci/themes/luci-theme-argon/Makefile \
+            || { echo "::error::argon 主题 vendor 失败"; exit 1; }
+          bash .github/scripts/vendor.sh theme
 
           ok=0
           for i in 1 2 3; do
