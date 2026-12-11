@@ -20,7 +20,7 @@ on:
       packages:
         description: '额外固件包（空格分隔，默认已含 luci + WiFi 全套驱动）'
         required: false
-        default: 'luci luci-compat kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware wpad-basic-mbedtls wireless-regdb iwinfo'
+        default: 'luci luci-compat luci-base uhttpd uhttpd-mod-ubus luci-theme-argon luci-app-store kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware wpad-basic-mbedtls wireless-regdb iwinfo'
       make_release:
         description: '是否发布到 Release'
         required: false
@@ -103,6 +103,21 @@ jobs:
             || { echo "::error::HY3000 dts 未启用 &wifi（会导致没有无线）"; exit 1; }
           echo "✔ 设备定义 / dts / wifi 启用 全部就绪"
 
+      - name: 注入 iStore 源 / argon 主题
+        working-directory: zerowrt
+        run: |
+          set -e
+          bash .github/scripts/vendor.sh feed
+          mkdir -p package
+          rm -rf /tmp/argon-luci package/luci-theme-argon
+          git clone --depth 1 --filter=blob:none --sparse -b openwrt-25.12 \
+            https://github.com/immortalwrt/luci.git /tmp/argon-luci
+          (cd /tmp/argon-luci && git sparse-checkout set themes/luci-theme-argon)
+          cp -a /tmp/argon-luci/themes/luci-theme-argon package/
+          test -f package/luci-theme-argon/Makefile \
+            || { echo "::error::argon 主题 vendor 失败"; exit 1; }
+          bash .github/scripts/vendor.sh theme
+
       - name: 更新 feeds（带重试）
         working-directory: zerowrt
         run: |
@@ -124,10 +139,13 @@ jobs:
           done
           [ "$ok" = "1" ] || { echo "::error::feeds install 失败"; exit 1; }
 
+          bash .github/scripts/vendor.sh store
+          bash .github/scripts/vendor.sh collections
+
       - name: 生成 .config（HY3000 + WiFi 驱动全量选入）
         working-directory: zerowrt
         env:
-          PACKAGES: ${{ inputs.packages || 'luci luci-compat kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware wpad-basic-mbedtls wireless-regdb iwinfo' }}
+          PACKAGES: ${{ inputs.packages || 'luci luci-compat luci-base uhttpd uhttpd-mod-ubus luci-theme-argon luci-app-store kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware wpad-basic-mbedtls wireless-regdb iwinfo' }}
         run: |
           {
             echo "CONFIG_TARGET_mediatek=y"
@@ -137,6 +155,13 @@ jobs:
             echo "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_${DEVICE}=y"
             for p in $PACKAGES; do echo "CONFIG_PACKAGE_${p}=y"; done
           } > .config
+          # 后台地址改为 192.168.2.1
+          sed -i 's/ipad=${ipaddr:-"192.168.1.1"}/ipad=${ipaddr:-"192.168.2.1"}/' \
+            package/base-files/files/bin/config_generate
+          grep -q '192.168.2.1' package/base-files/files/bin/config_generate \
+            || { echo "::error::后台地址未改为 192.168.2.1"; exit 1; }
+          # 中文语言包 + iStore 注入
+          bash .github/scripts/vendor.sh config .config
           make defconfig
 
           echo ">>> 已选设备："
@@ -153,6 +178,14 @@ jobs:
           done
           [ "$missing" = "0" ] || { grep -E "CONFIG_PACKAGE_(kmod-mt7915e|kmod-mt7981-firmware|mt7981-wo|wpad|wireless)" .config; exit 1; }
 
+          # LuCI + iStore + argon + 中文 硬断言
+          for p in luci uhttpd luci-base luci-theme-argon luci-app-store; do
+            grep -q "^CONFIG_PACKAGE_${p}=y$" .config \
+              || { echo "::error::核心包 ${p} 未生效"; exit 1; }
+          done
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config \
+            || { echo "::error::中文语言开关未生效"; exit 1; }
+
       - name: 启用 ccache
         working-directory: zerowrt
         run: |
@@ -164,6 +197,10 @@ jobs:
         run: |
           make download -j8 || echo "::warning::make download 有失败项，构建时会重试"
           find dl -size -1024c -exec rm -f {} \;
+
+      - name: 写默认主题/中文 uci-defaults
+        working-directory: zerowrt
+        run: bash .github/scripts/vendor.sh uci-defaults
 
       - name: 编译
         working-directory: zerowrt
